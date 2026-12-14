@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Ocean Predator 3D V4</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#031d32;font-family:Arial,"Microsoft YaHei",sans-serif;touch-action:none}
+#game{position:absolute;inset:0}canvas{display:block}
+.panel{color:#effbff;background:#062b45d9;border:1px solid #8bdcf366;border-radius:12px;padding:9px 12px}
+#hud{position:absolute;left:10px;top:10px;min-width:190px;font-size:12px;line-height:1.45;pointer-events:none}
+#title{font-weight:bold;font-size:16px;color:#8de8ff;margin-bottom:3px}
+.bar{height:7px;background:#163b51;border-radius:8px;overflow:hidden;margin:2px 0 5px}.fill{height:100%;width:100%;background:#62db9a}
+#right{position:absolute;right:10px;top:10px;display:flex;flex-direction:column;gap:6px;align-items:flex-end}
+#species{font-size:12px;max-width:170px;text-align:right}
+#help{font-size:11px;text-align:right;max-width:160px}
+#stick{position:absolute;left:20px;bottom:22px;width:128px;height:128px;border-radius:50%;background:#a6eaff22;border:2px solid #b9efff88}
+#nub{position:absolute;left:39px;top:39px;width:46px;height:46px;border-radius:50%;background:#b8f1ff99;border:2px solid #e4fbff}
+.action{position:absolute;right:20px;border:1px solid #d7f7ff99;background:#087caacc;color:white;border-radius:50%;font-weight:bold;width:76px;height:76px;font-size:13px}
+#bite{bottom:25px}#boost{bottom:112px;background:#bd6b16cc}
+#notice{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);color:white;background:#062b45ee;padding:13px 16px;border-radius:12px;text-align:center;font-size:14px;z-index:5}
+#desktop{display:none;position:absolute;bottom:12px;left:50%;transform:translateX(-50%);font-size:12px}
+#toast{position:absolute;left:50%;top:20%;transform:translateX(-50%);font-size:14px;white-space:nowrap;pointer-events:none}
+#maplabel{font-size:11px}
+@media (hover:hover) and (pointer:fine){#stick,#bite,#boost{display:none}#desktop{display:block}}
+</style>
+</head>
+<body>
+<div id="game"></div>
+<div id="hud" class="panel"><div id="title">OCEAN PREDATOR 3D · V4</div><div id="stats">体型 1.0　等级 1</div>
+生命<div class="bar"><div id="hp" class="fill"></div></div>饥饿<div class="bar"><div id="hunger" class="fill" style="background:#f4c45e"></div></div>
+经验<div class="bar"><div id="xpbar" class="fill" style="background:#68cfff"></div></div><div id="xptext">0 / 25</div><div id="maplabel">区域：珊瑚浅海</div></div>
+<div id="right"><div id="species" class="panel">进化形态：礁鱼幼体</div><canvas id="radar" width="180" height="180" style="width:90px;height:90px;border-radius:50%;border:1px solid #83d9ee99;background:#052b3dcc"></canvas><div id="help" class="panel">雷达：绿点=较小鱼，红点=大型鱼<br>摇杆游动 · 拖动画面转向<br>按住加速 · 点击咬击</div></div>
+<div id="stick"><div id="nub"></div></div><button id="boost" class="action">加速</button><button id="bite" class="action">咬击</button>
+<div id="desktop" class="panel">电脑：WASD 移动 · Shift 加速 · Space 咬击 · 鼠标拖动画面转向 · Q/E 下潜/上浮</div><div id="toast"></div>
+<div id="notice">正在生成 V3 海洋生态…</div>
+<script type="module">
+const notice=document.querySelector('#notice');
+let THREE;
+try {
+  try {
+    THREE = await import('https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js');
+  } catch (firstError) {
+    THREE = await import('https://unpkg.com/three@0.160.0/build/three.module.js');
+  }
+} catch (loadError) {
+  notice.innerHTML = '游戏引擎加载失败<br><small style="display:block;margin-top:8px;line-height:1.5">请确认网络可访问 CDN，然后刷新页面。<br>不要通过 content:// 本地文件方式启动。<br><br>错误：' + String(loadError).slice(0,180) + '</small>';
+  throw loadError;
+}
+const host=document.querySelector('#game'),notice=document.querySelector('#notice'),toast=document.querySelector('#toast');
+const scene=new THREE.Scene();scene.background=new THREE.Color(0x063b59);scene.fog=new THREE.Fog(0x063b59,42,145);
+const camera=new THREE.PerspectiveCamera(65,innerWidth/innerHeight,.1,300);
+const renderer=new THREE.WebGLRenderer({antialias:true});renderer.setPixelRatio(Math.min(devicePixelRatio,1.5));renderer.setSize(innerWidth,innerHeight);renderer.outputColorSpace=THREE.SRGBColorSpace;host.appendChild(renderer.domElement);
+scene.add(new THREE.HemisphereLight(0xa7eaff,0x173247,2.1));
+const sun=new THREE.DirectionalLight(0xc5f3ff,2.2);sun.position.set(-18,32,15);scene.add(sun);
+const seabed=new THREE.Mesh(new THREE.PlaneGeometry(280,280),new THREE.MeshStandardMaterial({color:0x9a8760,roughness:1}));seabed.rotation.x=-Math.PI/2;seabed.position.y=-10;scene.add(seabed);
+const coralMats=[0xe47754,0x8b6bc1,0xe5b94e,0x47a99a].map(c=>new THREE.MeshStandardMaterial({color:c,roughness:.7}));
+for(let i=0;i<100;i++){let x=(Math.random()-.5)*210,z=(Math.random()-.5)*210,h=1+Math.random()*4.8,g=new THREE.Group();g.position.set(x,-9.7,z);scene.add(g);
+ for(let j=0;j<3;j++){let m=new THREE.Mesh(new THREE.CylinderGeometry(.12,.28,h*(.55+Math.random()*.6),7),coralMats[i%4]);m.position.set((Math.random()-.5)*.8,h*.25,(Math.random()-.5)*.8);m.rotation.z=(Math.random()-.5)*.5;g.add(m);}}
+const kelpMat=new THREE.MeshStandardMaterial({color:0x247d62});
+for(let i=0;i<45;i++){let k=new THREE.Mesh(new THREE.CylinderGeometry(.04,.12,2+Math.random()*4,6),kelpMat);k.position.set((Math.random()-.5)*180,-7,(Math.random()-.5)*180);k.rotation.z=(Math.random()-.5)*.3;scene.add(k);}
+for(let i=0;i<130;i++){let b=new THREE.Mesh(new THREE.SphereGeometry(.07+Math.random()*.13,7,6),new THREE.MeshBasicMaterial({color:0x9deaff,transparent:true,opacity:.2}));b.position.set((Math.random()-.5)*120,Math.random()*22-7,(Math.random()-.5)*120);scene.add(b);}
+const mat=c=>new THREE.MeshStandardMaterial({color:c,roughness:.5});
+function makeFish(color,scale=1,shape='fish'){
+ const g=new THREE.Group(),bodyGeo=shape==='shark'?new THREE.SphereGeometry(1,20,14):new THREE.SphereGeometry(1,18,12);
+ const body=new THREE.Mesh(bodyGeo,mat(color));body.scale.set((shape==='shark'?.52:.62)*scale,.38*scale,1.05*scale);g.add(body);
+ const tail=new THREE.Mesh(new THREE.ConeGeometry(.43*scale,.78*scale,5),mat(color));tail.rotation.x=Math.PI/2;tail.position.z=-1.15*scale;g.add(tail);
+ const dorsal=new THREE.Mesh(new THREE.ConeGeometry(.24*scale,.55*scale,4),mat(color));dorsal.position.set(0,.43*scale,-.05*scale);g.add(dorsal);
+ const eyeMat=new THREE.MeshBasicMaterial({color:0x061521});
+ for(const s of [-1,1]){let e=new THREE.Mesh(new THREE.SphereGeometry(.065*scale,8,8),eyeMat);e.position.set(.47*scale*s,.11*scale,.48*scale);g.add(e);}
+ g.userData.tail=tail;return g;
+}
+const species=[
+ {name:'礁鱼',color:0xefa34a,size:.48,speed:3.2,kind:'prey',xp:8,unlock:1},
+ {name:'银色小鱼',color:0x49c8d8,size:.62,speed:3.0,kind:'prey',xp:10,unlock:1},
+ {name:'蓝色隆头鱼',color:0x568fe0,size:.82,speed:2.7,kind:'prey',xp:13,unlock:1},
+ {name:'梭鱼',color:0x9ab8bd,size:1.15,speed:2.8,kind:'hunter',xp:18,unlock:2},
+ {name:'海鳗',color:0x8ebc55,size:1.45,speed:2.4,kind:'hunter',xp:22,unlock:2},
+ {name:'礁鲨',color:0x8dabb8,size:1.85,speed:2.5,kind:'hunter',xp:30,unlock:3},
+ {name:'虎鲨',color:0x8b927f,size:2.5,speed:2.3,kind:'hunter',xp:42,unlock:5},
+ {name:'大白鲨',color:0xb6c5c9,size:3.4,speed:2.6,kind:'hunter',xp:55,unlock:7},
+ {name:'鲸鲨',color:0x4d91b4,size:4.2,speed:1.8,kind:'gentle',xp:70,unlock:9},
+ {name:'虎鲸',color:0x26323b,size:4.8,speed:2.8,kind:'hunter',xp:85,unlock:11}
+];
+let player=makeFish(0xefa34a,1,'shark');scene.add(player);
+let evolutionStage=0;
+function evolvePlayer(){
+ let stage=0;
+ for(let i=0;i<species.length;i++) if(level>=species[i].unlock) stage=i;
+ if(stage!==evolutionStage){
+   evolutionStage=stage;
+   const form=species[stage];
+   player.scale.setScalar(form.size);
+   player.children.forEach(part=>{if(part.material)part.material.color.setHex(form.color);});
+   say('进化成功：'+form.name+'！');
+ }
+ $('species').textContent='进化形态：'+species[evolutionStage].name;
+}
+let yaw=0,pitch=0,size=1,level=1,xp=0,nextXP=25,hp=100,hunger=100,boosting=false,biteCD=0;
+const ai=[];
+function spawnAI(typeIndex){const s=species[typeIndex],obj=makeFish(s.color,s.size,s.name.includes('鲨')?'shark':'fish');scene.add(obj);
+ obj.position.set(player.position.x+(Math.random()-.5)*95,Math.random()*10-4,player.position.z+(Math.random()-.5)*95);
+ obj.rotation.y=Math.random()*6.28;ai.push({obj,type:typeIndex,size:s.size,speed:s.speed,kind:s.kind,dir:new THREE.Vector3(Math.random()-.5,0,Math.random()-.5).normalize(),timer:1+Math.random()*3});}
+function spawnEcosystem(){for(let i=0;i<34;i++)spawnAI(Math.floor(Math.random()*3));for(let i=0;i<8;i++)spawnAI(3+Math.floor(Math.random()*2));for(let i=0;i<4;i++)spawnAI(5+Math.floor(Math.random()*5));spawnAI(5);}
+spawnEcosystem();
+const keys={};addEventListener('keydown',e=>{keys[e.key.toLowerCase()]=true;if(e.code==='Space')bite();});addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);
+let joy={x:0,y:0},drag=false,lastX=0,lastY=0;const stick=document.querySelector('#stick'),nub=document.querySelector('#nub');
+function setJoy(e){let r=stick.getBoundingClientRect(),dx=e.clientX-(r.left+r.width/2),dy=e.clientY-(r.top+r.height/2),L=Math.hypot(dx,dy),m=43;if(L>m){dx*=m/L;dy*=m/L;}joy.x=dx/m;joy.y=-dy/m;nub.style.transform=`translate(${dx}px,${dy}px)`;}
+stick.addEventListener('pointerdown',e=>{drag=true;stick.setPointerCapture(e.pointerId);setJoy(e)});stick.addEventListener('pointermove',e=>{if(drag)setJoy(e)});stick.addEventListener('pointerup',()=>{drag=false;joy={x:0,y:0};nub.style.transform='translate(0,0)'});
+let look=false;renderer.domElement.addEventListener('pointerdown',e=>{if(e.clientX>innerWidth*.36){look=true;lastX=e.clientX;lastY=e.clientY;}});renderer.domElement.addEventListener('pointermove',e=>{if(look){yaw-=(e.clientX-lastX)*.006;pitch=THREE.MathUtils.clamp(pitch+(e.clientY-lastY)*.004,-.5,.5);lastX=e.clientX;lastY=e.clientY;}});renderer.domElement.addEventListener('pointerup',()=>look=false);
+document.querySelector('#boost').addEventListener('pointerdown',()=>boosting=true);document.querySelector('#boost').addEventListener('pointerup',()=>boosting=false);document.querySelector('#boost').addEventListener('pointercancel',()=>boosting=false);
+document.querySelector('#bite').addEventListener('click',bite);
+function say(t){toast.textContent=t;setTimeout(()=>{if(toast.textContent===t)toast.textContent='';},1800);}
+function bite(){if(biteCD>0)return;biteCD=.55;let chosen=-1,best=5.0+size;
+ for(let i=0;i<ai.length;i++){let a=ai[i],d=a.obj.position.distanceTo(player.position),to=a.obj.position.clone().sub(player.position).normalize(),forward=new THREE.Vector3(Math.sin(yaw),0,Math.cos(yaw));if(d<best&&forward.dot(to)>.05&&a.size<size*.94){chosen=i;best=d;}}
+ if(chosen>=0){let a=ai[chosen],gain=species[a.type].xp;scene.remove(a.obj);ai.splice(chosen,1);xp+=gain;hunger=Math.min(100,hunger+20);say('吃掉 '+species[a.type].name+'  ·  +' + gain+' XP');
+ while(xp>=nextXP){xp-=nextXP;level++;size*=1.12;nextXP=Math.round(nextXP*1.38);player.scale.setScalar(size);hp=Math.min(100+level*8,hp+15);evolvePlayer();say('升级！体型成长');}
+ }else say('没有咬到猎物：靠近较小的鱼并朝向它');}
+const clock=new THREE.Clock();let spawnT=0;
+const radar=document.querySelector('#radar'),rctx=radar.getContext('2d');
+function drawRadar(){
+ rctx.clearRect(0,0,180,180);rctx.fillStyle='rgba(4,38,55,.92)';rctx.beginPath();rctx.arc(90,90,89,0,Math.PI*2);rctx.fill();
+ rctx.strokeStyle='#69b9ce66';rctx.beginPath();rctx.arc(90,90,42,0,Math.PI*2);rctx.stroke();
+ rctx.fillStyle='#ffbd64';rctx.beginPath();rctx.arc(90,90,4,0,Math.PI*2);rctx.fill();
+ for(const a of ai){const dx=(a.obj.position.x-player.position.x)*1.1,dz=(a.obj.position.z-player.position.z)*1.1;
+  if(Math.abs(dx)<82&&Math.abs(dz)<82){rctx.fillStyle=a.size<size?'#72e6b0':'#ff7777';rctx.beginPath();rctx.arc(90+dx,90+dz,Math.max(2,a.size*1.1),0,Math.PI*2);rctx.fill();}}
+}
+
+function animate(){requestAnimationFrame(animate);let dt=Math.min(clock.getDelta(),.04);
+ let x=joy.x+(keys.d?1:0)-(keys.a?1:0),z=joy.y+(keys.w?1:0)-(keys.s?1:0);if(Math.abs(x)+Math.abs(z)>.05)yaw-=x*dt*1.7;
+ let fast=boosting||keys.shift,speed=(fast?11:5.8)*Math.min(1.5,size*.8),forward=new THREE.Vector3(Math.sin(yaw),0,Math.cos(yaw));
+ player.position.addScaledVector(forward,z*speed*dt);player.position.y+=((keys.e?1:0)-(keys.q?1:0))*dt*4;player.position.y=THREE.MathUtils.clamp(player.position.y,-7,11);
+ player.rotation.set(pitch,yaw,0);player.userData.tail.rotation.y=Math.sin(performance.now()*.012)*.35;
+ for(let a of ai){a.timer-=dt;if(a.timer<=0){a.timer=1.5+Math.random()*3;a.dir.set(Math.random()-.5,(Math.random()-.5)*.12,Math.random()-.5).normalize();}
+ let delta=a.obj.position.distanceTo(player.position);
+ if(a.kind==='prey'&&delta<12)a.dir.copy(a.obj.position.clone().sub(player.position).normalize());
+ if(a.kind==='hunter'&&delta<13&&a.size>size*1.12)a.dir.copy(player.position.clone().sub(a.obj.position).normalize());
+ if(a.kind==='hunter'&&delta<1.8&&a.size>size*1.12){hp=Math.max(0,hp-dt*12);say('危险！大型掠食者正在攻击你');}
+ a.obj.position.addScaledVector(a.dir,dt*a.speed);a.obj.position.y=THREE.MathUtils.clamp(a.obj.position.y,-7,10);a.obj.rotation.y=Math.atan2(a.dir.x,a.dir.z);a.obj.userData.tail.rotation.y=Math.sin(performance.now()*.01+a.obj.id)*.3;
+ }
+ spawnT+=dt;if(spawnT>4&&ai.length<48){spawnT=0;spawnAI(Math.floor(Math.random()*7));}
+ hunger=Math.max(0,hunger-dt*(fast?1.4:.28));if(hunger<=0)hp=Math.max(0,hp-dt*2);if(hp<=0){hp=100;hunger=65;size=Math.max(1,size*.82);player.scale.setScalar(size);say('体力耗尽！体型下降，继续生存');}
+ let desired=player.position.clone().add(new THREE.Vector3(-Math.sin(yaw)*9,4-pitch*2,-Math.cos(yaw)*9));camera.position.lerp(desired,1-Math.exp(-dt*4));camera.lookAt(player.position.clone().add(new THREE.Vector3(0,1,0)));
+ document.querySelector('#stats').textContent=`体型 ${size.toFixed(1)}　等级 ${level}`;
+ document.querySelector('#species').textContent=`进化形态：${species[evolutionStage].name}`;
+ document.querySelector('#hp').style.width=(hp/(100+level*8)*100)+'%';document.querySelector('#hunger').style.width=hunger+'%';document.querySelector('#xpbar').style.width=(xp/nextXP*100)+'%';document.querySelector('#xptext').textContent=`${Math.floor(xp)} / ${nextXP}　附近鱼类 ${ai.length}`;
+ document.querySelector('#maplabel').textContent='区域：'+(player.position.y<-3?'深水层':'珊瑚浅海');drawRadar();
+ renderer.render(scene,camera);}
+addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);});
+evolvePlayer();notice.remove();animate();
+</script></body></html>
